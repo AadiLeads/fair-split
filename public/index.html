@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fair Split - Interactive</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#f7f7f5;color:#1a1a1a;min-height:100vh}
+header{background:#1a1a1a;color:#fff;padding:18px 32px;display:flex;align-items:center;gap:10px}
+header h1{font-size:1.2rem;font-weight:600}
+.container{max-width:1200px;margin:36px auto;padding:0 20px}
+.card{background:#fff;border:1px solid #e5e5e5;border-radius:12px;padding:26px;margin-bottom:20px}
+label{display:block;font-size:.78rem;font-weight:600;text-transform:uppercase;color:#666;margin-bottom:7px}
+.upload-zone{border:2px dashed #d0d0d0;border-radius:8px;padding:28px;text-align:center;cursor:pointer;position:relative}
+.upload-zone:hover{border-color:#1a1a1a}
+.upload-zone input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.upload-zone p{font-size:.85rem;color:#aaa;margin-top:5px}
+#preview{max-width:100%;max-height:200px;border-radius:6px;margin-top:12px;display:none}
+textarea{width:100%;border:1px solid #d5d5d5;border-radius:8px;padding:11px 13px;font-size:.92rem;resize:vertical;min-height:85px;font-family:inherit}
+textarea:focus{border-color:#1a1a1a;outline:none}
+button#submit{width:100%;background:#1a1a1a;color:#fff;border:none;border-radius:8px;padding:13px;font-size:.98rem;font-weight:600;cursor:pointer}
+button#submit:disabled{opacity:.4;cursor:not-allowed}
+#status{text-align:center;padding:14px;font-size:.88rem;color:#666;display:none}
+#error-box{background:#fff3f3;border:1px solid #fbb;border-radius:8px;padding:14px;color:#c00;display:none;margin-bottom:20px;font-size:.9rem}
+#results{display:none}
+.view-toggle{display:flex;gap:6px;margin-bottom:14px}
+.view-btn{padding:6px 14px;border:1px solid #e5e5e5;border-radius:20px;font-size:.8rem;cursor:pointer;background:transparent;color:#888}
+.view-btn.active{background:#1a1a1a;color:#fff;border-color:#1a1a1a}
+.graph-container{position:relative;width:100%;height:560px;border-radius:8px;background:#fafaf8;border:1px solid #e5e5e5;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+.graph-legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px;font-size:.8rem;color:#888}
+.legend-item{display:flex;align-items:center;gap:6px}
+.legend-dot{width:12px;height:12px;border-radius:50%;flex-shrink:0}
+.person-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-bottom:16px}
+.person-card{border:1px solid #e5e5e5;border-radius:10px;padding:15px}
+.person-card h3{font-size:.95rem;font-weight:700;margin-bottom:8px}
+.person-card .items{font-size:.78rem;color:#555;margin-bottom:8px;line-height:1.6}
+.breakdown div{display:flex;justify-content:space-between;font-size:.76rem;color:#999;padding:1px 0}
+.person-total{display:flex;justify-content:space-between;font-weight:700;margin-top:8px;padding-top:8px;border-top:1px solid #eee;font-size:.9rem}
+.settle-row{display:flex;align-items:center;gap:8px;font-size:.92rem;margin-bottom:8px}
+.settle-row .amount{margin-left:auto;font-weight:700;background:#f0f7f0;color:#2a7a2a;padding:2px 10px;border-radius:20px;font-size:.82rem}
+.arrow-icon{color:#aaa}
+.reconcile{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;padding:3px 10px;border-radius:20px;margin-top:6px}
+.reconcile.ok{background:#f0f7f0;color:#2a7a2a}
+.reconcile.fail{background:#fff3f3;color:#c00}
+.meta h4{font-size:.76rem;font-weight:700;text-transform:uppercase;color:#aaa;margin-bottom:7px}
+.meta ul{padding-left:16px;font-size:.82rem;color:#666;line-height:1.7}
+.flags ul{color:#b44}
+.payers-line{font-size:.85rem;color:#666;margin-bottom:12px}
+.hover-info{position:fixed;background:rgba(26,26,26,.95);color:#fff;padding:10px 14px;border-radius:6px;font-size:.82rem;pointer-events:none;display:none;z-index:20;box-shadow:0 4px 12px rgba(0,0,0,.4);max-width:280px}
+.hint{font-size:.72rem;color:#bbb;margin-top:6px;text-align:center}
+</style>
+</head>
+<body>
+<header><span>🍽️</span><h1>Fair Split - Interactive</h1></header>
+<div class="container">
+  <div class="card">
+    <label>Receipt photo</label>
+    <div class="upload-zone" id="dropzone">
+      <input type="file" id="fileInput" accept="image/*">
+      <div id="uploadText">📷 Click or drag & drop a receipt image</div>
+      <p>JPG · PNG · WebP</p>
+      <img id="preview">
+    </div>
+  </div>
+  <div class="card">
+    <label>Who had what? (include who paid what)</label>
+    <textarea id="desc" placeholder='e.g. "Aman had pizza ₹200, Priya had pasta ₹150, Karan had coke ₹50. Aman paid ₹300, Priya paid ₹100"'></textarea>
+  </div>
+  <button id="submit" disabled>Split the Bill →</button>
+  <div id="status">🔍 Reading receipt and calculating splits…</div>
+  <div id="error-box"></div>
+  <div id="results">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h2 style="font-size:1rem;font-weight:700">Bill breakdown</h2>
+        <span style="font-size:1.35rem;font-weight:700" id="grandTotal"></span>
+      </div>
+      <div class="view-toggle">
+        <button class="view-btn active" onclick="switchView('settlement')">Settlement</button>
+        <button class="view-btn" onclick="switchView('food')">Food Items</button>
+        <button class="view-btn" onclick="switchView('table')">Table</button>
+      </div>
+      <div id="view-settlement" style="display:none;margin-bottom:20px">
+        <div class="graph-container">
+          <canvas id="settlement-canvas"></canvas>
+          <div class="hover-info" id="settlement-info"></div>
+        </div>
+        <div class="graph-legend" id="settlement-legend"></div>
+        <div class="hint">Drag a sphere to reposition it · hover for details</div>
+      </div>
+      <div id="view-food" style="display:none;margin-bottom:20px">
+        <div class="graph-container">
+          <canvas id="food-canvas"></canvas>
+          <div class="hover-info" id="food-info"></div>
+        </div>
+        <div class="graph-legend" id="food-legend"></div>
+        <div class="hint">Drag a sphere to reposition it · hover for details</div>
+      </div>
+      <div id="view-table" style="display:none">
+        <div class="person-grid" id="personGrid"></div>
+        <div id="reconcileBar"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="font-size:.85rem;font-weight:700;text-transform:uppercase;color:#666;margin-bottom:12px">💸 Settle up</h3>
+      <div class="payers-line" id="payersLine"></div>
+      <div id="settleList"></div>
+    </div>
+    <div class="card meta" id="metaCard" style="display:none">
+      <div id="assumptionsBlock"></div>
+      <div id="flagsBlock" class="flags" style="margin-top:10px"></div>
+    </div>
+  </div>
+</div>
+<script>
+const COLORS = ['#e07b54','#5b8dd9','#52a675','#a06db5','#d4a843','#5bc0c0','#d45d79','#7b8e6b'];
+let base64Data = null, currentData = null, personColors = [];
+
+function checkReady() {
+  document.getElementById('submit').disabled = !(base64Data && document.getElementById('desc').value.trim());
+}
+
+function lighten(hex, f=0.5) {
+  const c = parseInt(hex.slice(1), 16);
+  const r = Math.min(255, Math.round((c >> 16) + (255 - (c >> 16)) * f));
+  const g = Math.min(255, Math.round(((c >> 8) & 0xff) + (255 - ((c >> 8) & 0xff)) * f));
+  const b = Math.min(255, Math.round((c & 0xff) + (255 - (c & 0xff)) * f));
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function darken(hex, f=0.3) {
+  const c = parseInt(hex.slice(1), 16);
+  const r = Math.max(0, Math.round((c >> 16) * (1 - f)));
+  const g = Math.max(0, Math.round(((c >> 8) & 0xff) * (1 - f)));
+  const b = Math.max(0, Math.round((c & 0xff) * (1 - f)));
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+document.getElementById('fileInput').addEventListener('change', () => {
+  const file = document.getElementById('fileInput').files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const url = e.target.result;
+    base64Data = url.split(',')[1];
+    document.getElementById('preview').src = url;
+    document.getElementById('preview').style.display = 'block';
+    document.getElementById('uploadText').textContent = '✅ ' + file.name;
+    checkReady();
+  };
+  reader.readAsDataURL(file);
+});
+
+document.getElementById('desc').addEventListener('input', checkReady);
+
+const dropzone = document.getElementById('dropzone');
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.style.borderColor = '#1a1a1a'; });
+dropzone.addEventListener('dragleave', () => { dropzone.style.borderColor = '#d0d0d0'; });
+dropzone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropzone.style.borderColor = '#d0d0d0';
+  const file = e.dataTransfer.files[0];
+  if (file) {
+    document.getElementById('fileInput').files = e.dataTransfer.files;
+    document.getElementById('fileInput').dispatchEvent(new Event('change'));
+  }
+});
+
+document.getElementById('submit').addEventListener('click', async () => {
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('error-box').style.display = 'none';
+  document.getElementById('status').style.display = 'block';
+  document.getElementById('submit').disabled = true;
+  try {
+    const resp = await fetch('/api/split', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        receipt_base64: base64Data,
+        description: document.getElementById('desc').value.trim()
+      })
+    });
+    const data = await resp.json();
+    document.getElementById('status').style.display = 'none';
+    if (!resp.ok) {
+      document.getElementById('error-box').textContent = '❌ ' + (data.error || 'Error');
+      document.getElementById('error-box').style.display = 'block';
+      document.getElementById('submit').disabled = false;
+      return;
+    }
+    currentData = data;
+    personColors = data.per_person.map((_, i) => COLORS[i % COLORS.length]);
+    renderAll(data);
+  } catch (e) {
+    document.getElementById('status').style.display = 'none';
+    document.getElementById('error-box').textContent = '❌ Network error: ' + e.message;
+    document.getElementById('error-box').style.display = 'block';
+  }
+  document.getElementById('submit').disabled = false;
+});
+
+function renderAll(d) {
+  console.log('tip_shares:', d.per_person.map(p => p.name + ':' + p.tip_share));
+  document.getElementById('grandTotal').textContent = '₹' + d.grand_total;
+  renderTable(d);
+  renderSettle(d);
+  renderMeta(d);
+  document.getElementById('results').style.display = 'block';
+  document.getElementById('results').scrollIntoView({ behavior: 'smooth' });
+
+  // Show the settlement view FIRST so its container has real layout
+  // dimensions, then init both graphs. (Previously all 3 view divs stayed
+  // display:none forever, so the canvases measured 0x0 and rendered blank.)
+  switchView('settlement');
+  requestAnimationFrame(() => {
+    settlementGraph.init(d);
+    foodGraph.init(d);
+    renderLegends();
+  });
+}
+
+function switchView(v) {
+  document.querySelectorAll('.view-btn').forEach((b, i) => b.classList.toggle('active', ['settlement', 'food', 'table'][i] === v));
+  document.getElementById('view-settlement').style.display = v === 'settlement' ? '' : 'none';
+  document.getElementById('view-food').style.display = v === 'food' ? '' : 'none';
+  document.getElementById('view-table').style.display = v === 'table' ? '' : 'none';
+  requestAnimationFrame(() => {
+    if (v === 'settlement' && currentData) { settlementGraph.setupCanvas(); settlementGraph.redraw(); }
+    if (v === 'food' && currentData) { foodGraph.setupCanvas(); foodGraph.redraw(); }
+  });
+}
+
+function renderTable(d) {
+  const grid = document.getElementById('personGrid');
+  grid.innerHTML = d.per_person.map((p, i) => `
+    <div class="person-card" style="border-top:3px solid ${personColors[i]}">
+      <h3>${p.name}</h3>
+      <div class="items">${p.items.join('<br>')}</div>
+      <div class="breakdown">
+        <div><span>Food</span><span>₹${p.subtotal}</span></div>
+        <div><span>Tax</span><span>₹${p.tax_share}</span></div>
+        <div><span>Service</span><span>₹${p.service_share}</span></div>
+        ${p.discount_share ? `<div><span>Discount</span><span>-₹${p.discount_share}</span></div>` : ''}
+        <div><span>Tip</span><span>${(p.tip_share || 0) > 0 ? '₹' + p.tip_share : '—'}</span></div>
+      </div>
+      <div class="person-total"><span>Total Due</span><span>₹${p.total}</span></div>
+      ${p.paid > 0 ? `<div class="person-total" style="color:#2a7a2a"><span>Paid</span><span>₹${p.paid}</span></div>` : ''}
+    </div>
+  `).join('');
+  const rec = d.reconciliation;
+  document.getElementById('reconcileBar').innerHTML = `
+    <span class="reconcile ${rec.matches_bill ? 'ok' : 'fail'}">
+      ${rec.matches_bill ? '✓ Totals reconcile' : `⚠ Mismatch: ₹${rec.sum_of_person_totals} vs ₹${d.grand_total}`}
+    </span>`;
+}
+
+function renderSettle(d) {
+  const payersEl = document.getElementById('payersLine');
+  const payers = d.paid_by || [];
+  if (payers.length === 0) {
+    payersEl.textContent = 'No payer identified from the description.';
+  } else if (payers.length === 1) {
+    payersEl.textContent = `Paid by ${payers[0].name} (₹${payers[0].amount})`;
+  } else {
+    payersEl.textContent = 'Paid by: ' + payers.map(p => `${p.name} (₹${p.amount})`).join(', ');
+  }
+
+  const el = document.getElementById('settleList');
+  if (!d.settle_up || d.settle_up.length === 0) {
+    el.innerHTML = `<p style="color:#888;font-size:.9rem">${payers.length===0 ? 'Add who paid what to see settle-up.' : 'Everyone is already settled!'}</p>`;
+    return;
+  }
+  el.innerHTML = d.settle_up.map(s => `<div class="settle-row"><strong>${s.from}</strong><span class="arrow-icon">→</span><strong>${s.to}</strong><span class="amount">₹${s.amount}</span></div>`).join('');
+}
+
+function renderMeta(d) {
+  const ab = document.getElementById('assumptionsBlock');
+  const fb = document.getElementById('flagsBlock');
+  ab.innerHTML = d.assumptions?.length ? `<div class="meta"><h4>Assumptions</h4><ul>${d.assumptions.map(a=>`<li>${a}</li>`).join('')}</ul></div>` : '';
+  fb.innerHTML = d.flags?.length ? `<div><h4>⚠ Flags</h4><ul>${d.flags.map(f=>`<li>${f}</li>`).join('')}</ul></div>` : '';
+  document.getElementById('metaCard').style.display = (d.assumptions?.length||d.flags?.length) ? '' : 'none';
+}
+
+function renderLegends() {
+  document.getElementById('settlement-legend').innerHTML = settlementGraph.nodes.map((n, i) => `
+    <div class="legend-item">
+      <div class="legend-dot" style="background:${n.color}"></div>
+      <span>${n.name}</span>
+    </div>`).join('');
+
+  document.getElementById('food-legend').innerHTML = foodGraph.foodNodes.map(fn => `
+    <div class="legend-item">
+      <div class="legend-dot" style="background:${fn.color}"></div>
+      <span>${fn.name}</span>
+    </div>`).join('');
+}
+
+// ── shared: size a sphere so text always fits inside it ─────────────────────
+function textSphereRadius(ctx, text, fontPx, minR, maxR, extraLines = 0) {
+  ctx.font = `bold ${fontPx}px system-ui`;
+  const w = ctx.measureText(text).width;
+  const r = Math.max(minR, Math.min(maxR, w / 2 + 24 + extraLines * 10));
+  return r;
+}
+
+// ── settlement graph (who owes whom) ─────────────────────────────────────────
+const settlementGraph = {
+  canvas: null, ctx: null, data: null, nodes: [], edges: [],
+  hoveredNode: null, hoveredEdge: null, dragNode: null,
+  init(data) {
+    this.data = data;
+    this.canvas = document.getElementById('settlement-canvas');
+    if (!this.canvas) return;
+    this.ctx = this.canvas.getContext('2d');
+    this.setupCanvas();
+    this.createNodes();
+    this.createEdges();
+    this.attachEvents();
+    this.redraw();
+  },
+  setupCanvas() {
+    const card = this.canvas.closest('.card');
+    const w = Math.max(320, card.clientWidth - 52);
+    this.canvas.width = w;
+    this.canvas.height = 560;
+  },
+  createNodes() {
+    const people = this.data.per_person;
+    const n = people.length;
+    const cx = this.canvas.width / 2;
+    const cy = this.canvas.height / 2;
+    const radius = Math.min(this.canvas.width, this.canvas.height) * 0.28;
+    const totals = people.map(x => x.total);
+    const minT = Math.min(...totals), maxT = Math.max(...totals);
+    const range = (maxT - minT) || 1;
+
+    this.nodes = people.map((p, i) => {
+      const angle = (2 * Math.PI * i / n) - Math.PI / 2;
+      const x = cx + radius * Math.cos(angle);
+      const y = cy + radius * Math.sin(angle);
+      const minR = 50, maxR = 95;
+      const normalized = (p.total - minT) / range;
+      const bySize = minR + normalized * (maxR - minR);
+      const byText = textSphereRadius(this.ctx, p.name, 17, minR, maxR + 15);
+      const r = Math.max(bySize, byText);
+      return { name: p.name, x, y, r, color: personColors[i], total: p.total, paid: p.paid };
+    });
+  },
+  createEdges() {
+    this.edges = (this.data.settle_up || []).map(s => {
+      const from = this.nodes.find(n => n.name === s.from);
+      const to = this.nodes.find(n => n.name === s.to);
+      if (!from || !to) return null;
+      return { from, to, amount: s.amount };
+    }).filter(Boolean);
+  },
+  attachEvents() {
+    this.canvas.onmousedown = e => this.onMouseDown(e);
+    this.canvas.onmousemove = e => this.onMouseMove(e);
+    window.addEventListener('mouseup', () => { this.dragNode = null; this.canvas.style.cursor = ''; });
+    this.canvas.onmouseleave = () => {
+      this.hoveredNode = null;
+      this.hoveredEdge = null;
+      document.getElementById('settlement-info').style.display = 'none';
+      this.redraw();
+    };
+  },
+  getMousePos(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  },
+  hitNode(x, y) {
+    return this.nodes.find(n => Math.hypot(x - n.x, y - n.y) < n.r) || null;
+  },
+  onMouseDown(e) {
+    const { x, y } = this.getMousePos(e);
+    const n = this.hitNode(x, y);
+    if (n) { this.dragNode = n; this.canvas.style.cursor = 'grabbing'; }
+  },
+  onMouseMove(e) {
+    const { x, y } = this.getMousePos(e);
+    if (this.dragNode) {
+      this.dragNode.x = Math.max(this.dragNode.r, Math.min(this.canvas.width - this.dragNode.r, x));
+      this.dragNode.y = Math.max(this.dragNode.r, Math.min(this.canvas.height - this.dragNode.r, y));
+      this.redraw();
+      return;
+    }
+    this.hoveredNode = this.hitNode(x, y);
+    this.hoveredEdge = null;
+    if (!this.hoveredNode) {
+      for (let ed of this.edges) {
+        const d = this.pointToLineDist(x, y, ed.from.x, ed.from.y, ed.to.x, ed.to.y);
+        if (d < 15) { this.hoveredEdge = ed; break; }
+      }
+    }
+    this.canvas.style.cursor = this.hoveredNode ? 'grab' : 'default';
+    this.showTooltip(x, y);
+    this.redraw();
+  },
+  pointToLineDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx*dx + dy*dy)));
+    const nx = x1 + t * dx, ny = y1 + t * dy;
+    return Math.hypot(px - nx, py - ny);
+  },
+  showTooltip(sx, sy) {
+    const el = document.getElementById('settlement-info');
+    if (this.hoveredEdge) {
+      el.innerHTML = `<strong>${this.hoveredEdge.from.name}</strong> pays <strong>₹${this.hoveredEdge.amount}</strong> to <strong>${this.hoveredEdge.to.name}</strong>`;
+      el.style.display = 'block';
+      el.style.left = Math.min(sx + 12, window.innerWidth - 300) + 'px';
+      el.style.top = Math.max(sy - 60, 4) + 'px';
+    } else if (this.hoveredNode) {
+      el.innerHTML = `<strong>${this.hoveredNode.name}</strong><br>Owes: ₹${this.hoveredNode.total}${this.hoveredNode.paid ? `<br>Paid: ₹${this.hoveredNode.paid}` : ''}`;
+      el.style.display = 'block';
+      el.style.left = Math.min(sx + 12, window.innerWidth - 300) + 'px';
+      el.style.top = Math.max(sy - 60, 4) + 'px';
+    } else {
+      el.style.display = 'none';
+    }
+  },
+  redraw() {
+    if (!this.ctx) return;
+    this.ctx.fillStyle = '#fafaf8';
+    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    this.drawEdges();
+    this.drawNodes();
+  },
+  drawEdges() {
+    for (let e of this.edges) {
+      const dx = e.to.x - e.from.x;
+      const dy = e.to.y - e.from.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      const x1 = e.from.x + ux * e.from.r;
+      const y1 = e.from.y + uy * e.from.r;
+      const x2 = e.to.x - ux * e.to.r;
+      const y2 = e.to.y - uy * e.to.r;
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      const cx = mx - uy * 50, cy = my + ux * 50;
+
+      this.ctx.beginPath();
+      this.ctx.moveTo(x1, y1);
+      this.ctx.quadraticCurveTo(cx, cy, x2, y2);
+      this.ctx.strokeStyle = this.hoveredEdge === e ? '#ff9f1c' : '#d4a843';
+      this.ctx.lineWidth = this.hoveredEdge === e ? 4 : 2.5;
+      this.ctx.lineCap = 'round';
+      this.ctx.stroke();
+
+      const ang = Math.atan2(y2 - cy, x2 - cx);
+      this.ctx.beginPath();
+      this.ctx.moveTo(x2, y2);
+      this.ctx.lineTo(x2 - Math.cos(ang) * 12 + Math.sin(ang) * 6, y2 - Math.sin(ang) * 12 - Math.cos(ang) * 6);
+      this.ctx.lineTo(x2 - Math.cos(ang) * 12 - Math.sin(ang) * 6, y2 - Math.sin(ang) * 12 + Math.cos(ang) * 6);
+      this.ctx.closePath();
+      this.ctx.fillStyle = this.hoveredEdge === e ? '#ff9f1c' : '#d4a843';
+      this.ctx.fill();
+
+      this.ctx.fillStyle = '#333';
+      this.ctx.font = 'bold 14px system-ui';
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.fillText('₹' + e.amount, cx, cy - 18);
+    }
+  },
+  drawNodes() {
+    for (let n of this.nodes) {
+      const grad = this.ctx.createRadialGradient(n.x - n.r*0.3, n.y - n.r*0.3, n.r*0.1, n.x, n.y, n.r*1.4);
+      grad.addColorStop(0, n.color + 'cc');
+      grad.addColorStop(0.5, n.color + '66');
+      grad.addColorStop(1, n.color + '11');
+      this.ctx.beginPath();
+      this.ctx.arc(n.x, n.y, n.r*1.4, 0, Math.PI*2);
+      this.ctx.fillStyle = grad;
+      this.ctx.fill();
+
+      const sg = this.ctx.createRadialGradient(n.x - n.r*0.3, n.y - n.r*0.4, n.r*0.05, n.x, n.y, n.r);
+      sg.addColorStop(0, lighten(n.color, 0.65));
+      sg.addColorStop(0.4, n.color);
+      sg.addColorStop(1, darken(n.color, 0.35));
+      this.ctx.beginPath();
+      this.ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
+      this.ctx.fillStyle = sg;
+      this.ctx.fill();
+
+      this.ctx.beginPath();
+      this.ctx.arc(n.x - n.r*0.35, n.y - n.r*0.35, n.r*0.3, 0, Math.PI*2);
+      this.ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      this.ctx.fill();
+
+      this.ctx.beginPath();
+      this.ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
+      this.ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      this.ctx.lineWidth = 2;
+      this.ctx.stroke();
+
+      this.ctx.fillStyle = '#fff';
+      this.ctx.font = `bold ${Math.max(15, n.r*0.34)}px system-ui`;
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      this.ctx.shadowBlur = 4;
+      this.ctx.fillText(n.name, n.x, n.y - n.r*0.1);
+
+      this.ctx.font = `500 ${Math.max(12, n.r*0.26)}px system-ui`;
+      this.ctx.fillText('₹' + n.total, n.x, n.y + n.r*0.4);
+      this.ctx.shadowColor = 'transparent';
+    }
+  }
+};
+
+// ── food graph (who ate what) ─────────────────────────────────────────────
+const foodGraph = {
+  canvas: null, ctx: null, data: null, foodNodes: [], personNodes: [], edges: [],
+  hoveredNode: null, dragNode: null,
+  init(data) {
+    this.data = data;
+    this.canvas = document.getElementById('food-canvas');
+    if (!this.canvas) return;
+    this.ctx = this.canvas.getContext('2d');
+    this.setupCanvas();
+    this.createNodes();
+    this.createEdges();
+    this.attachEvents();
+    this.redraw();
+  },
+  setupCanvas() {
+    const card = this.canvas.closest('.card');
+    const w = Math.max(320, card.clientWidth - 52);
+    this.canvas.width = w;
+    this.canvas.height = 560;
+  },
+  createNodes() {
+    const cx = this.canvas.width / 2;
+    const cy = this.canvas.height / 2;
+
+    const foodMap = {};
+    this.data.per_person.forEach((p) => {
+      p.items.forEach(item => {
+        const base = item.replace(/\s*\(1\/\d+\)$/, '');
+        if (!foodMap[base]) {
+          foodMap[base] = { eaters: [], color: COLORS[(Object.keys(foodMap).length + 4) % COLORS.length] };
+        }
+        foodMap[base].eaters.push(p.name);
+      });
+    });
+
+    const foods = Object.entries(foodMap);
+    const n = foods.length || 1;
+    const fr = Math.min(this.canvas.width, this.canvas.height) * 0.3;
+
+    // Size each food sphere so its own name always fits ("apple" won't
+    // dwarf "ice cream" just because it's shorter — both size to their text).
+    this.foodNodes = foods.map(([name, meta], i) => {
+      const angle = (2*Math.PI*i/n) - Math.PI/2;
+      const x = cx + fr * Math.cos(angle);
+      const y = cy + fr * Math.sin(angle);
+      const words = name.split(' ');
+      const longestWord = words.reduce((a,b) => a.length >= b.length ? a : b, '');
+      const r = textSphereRadius(this.ctx, longestWord, 15, 42, 100, words.length > 1 ? 1 : 0);
+      return { name, x, y, r, color: meta.color, eaters: meta.eaters };
+    });
+
+    const people = this.data.per_person;
+    const pn = people.length;
+    const pr = pn === 1 ? 0 : Math.min(this.canvas.width, this.canvas.height) * 0.14;
+
+    this.personNodes = people.map((p, i) => {
+      const angle = (2*Math.PI*i/pn) - Math.PI/2;
+      const x = cx + pr * Math.cos(angle);
+      const y = cy + pr * Math.sin(angle);
+      const r = textSphereRadius(this.ctx, p.name, 16, 46, 90);
+      return { name: p.name, x, y, r, color: personColors[i] };
+    });
+  },
+  createEdges() {
+    this.edges = [];
+    for (let f of this.foodNodes) {
+      for (let e of f.eaters) {
+        const p = this.personNodes.find(pn => pn.name === e);
+        if (p) this.edges.push({ food: f, person: p });
+      }
+    }
+  },
+  attachEvents() {
+    this.canvas.onmousedown = e => this.onMouseDown(e);
+    this.canvas.onmousemove = e => this.onMouseMove(e);
+    window.addEventListener('mouseup', () => { this.dragNode = null; this.canvas.style.cursor = ''; });
+    this.canvas.onmouseleave = () => {
+      this.hoveredNode = null;
+      document.getElementById('food-info').style.display = 'none';
+      this.redraw();
+    };
+  },
+  getMousePos(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  },
+  hitNode(x, y) {
+    return [...this.foodNodes, ...this.personNodes].find(n => Math.hypot(x - n.x, y - n.y) < n.r) || null;
+  },
+  onMouseDown(e) {
+    const { x, y } = this.getMousePos(e);
+    const n = this.hitNode(x, y);
+    if (n) { this.dragNode = n; this.canvas.style.cursor = 'grabbing'; }
+  },
+  onMouseMove(e) {
+    const { x, y } = this.getMousePos(e);
+    if (this.dragNode) {
+      this.dragNode.x = Math.max(this.dragNode.r, Math.min(this.canvas.width - this.dragNode.r, x));
+      this.dragNode.y = Math.max(this.dragNode.r, Math.min(this.canvas.height - this.dragNode.r, y));
+      this.redraw();
+      return;
+    }
+    this.hoveredNode = this.hitNode(x, y);
+    this.canvas.style.cursor = this.hoveredNode ? 'grab' : 'default';
+    this.showTooltip(x, y);
+    this.redraw();
+  },
+  showTooltip(sx, sy) {
+    const el = document.getElementById('food-info');
+    if (this.hoveredNode) {
+      el.innerHTML = this.hoveredNode.eaters
+        ? `<strong>${this.hoveredNode.name}</strong><br>Eaten by: ${this.hoveredNode.eaters.join(', ')}`
+        : `<strong>${this.hoveredNode.name}</strong>`;
+      el.style.display = 'block';
+      el.style.left = Math.min(sx + 12, window.innerWidth - 300) + 'px';
+      el.style.top = Math.max(sy - 60, 4) + 'px';
+    } else {
+      el.style.display = 'none';
+    }
+  },
+  redraw() {
+    if (!this.ctx) return;
+    this.ctx.fillStyle = '#fafaf8';
+    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    this.drawConnections();
+    this.drawSphere(this.foodNodes, true);
+    this.drawSphere(this.personNodes, false);
+  },
+  drawConnections() {
+    for (let e of this.edges) {
+      this.ctx.beginPath();
+      this.ctx.moveTo(e.food.x, e.food.y);
+      this.ctx.lineTo(e.person.x, e.person.y);
+      this.ctx.strokeStyle = e.food.color + '44';
+      this.ctx.lineWidth = 2.5;
+      this.ctx.lineCap = 'round';
+      this.ctx.stroke();
+    }
+  },
+  drawSphere(nodes, wrapText) {
+    for (let n of nodes) {
+      const grad = this.ctx.createRadialGradient(n.x - n.r*0.3, n.y - n.r*0.3, n.r*0.1, n.x, n.y, n.r*1.4);
+      grad.addColorStop(0, n.color + 'cc');
+      grad.addColorStop(0.5, n.color + '66');
+      grad.addColorStop(1, n.color + '11');
+      this.ctx.beginPath();
+      this.ctx.arc(n.x, n.y, n.r*1.4, 0, Math.PI*2);
+      this.ctx.fillStyle = grad;
+      this.ctx.fill();
+
+      const sg = this.ctx.createRadialGradient(n.x - n.r*0.3, n.y - n.r*0.4, n.r*0.05, n.x, n.y, n.r);
+      sg.addColorStop(0, lighten(n.color, 0.65));
+      sg.addColorStop(0.5, n.color);
+      sg.addColorStop(1, darken(n.color, 0.35));
+      this.ctx.beginPath();
+      this.ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
+      this.ctx.fillStyle = sg;
+      this.ctx.fill();
+
+      this.ctx.beginPath();
+      this.ctx.arc(n.x - n.r*0.35, n.y - n.r*0.35, n.r*0.3, 0, Math.PI*2);
+      this.ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      this.ctx.fill();
+
+      this.ctx.beginPath();
+      this.ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
+      this.ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      this.ctx.lineWidth = 2;
+      this.ctx.stroke();
+
+      const words = n.name.split(' ');
+      const fs = Math.max(13, n.r * 0.32);
+      this.ctx.fillStyle = '#fff';
+      this.ctx.font = `bold ${fs}px system-ui`;
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      this.ctx.shadowBlur = 4;
+
+      if (!wrapText || words.length === 1) {
+        this.ctx.fillText(n.name, n.x, n.y);
+      } else {
+        this.ctx.fillText(words[0], n.x, n.y - n.r*0.15);
+        this.ctx.font = `500 ${fs*0.8}px system-ui`;
+        this.ctx.fillText(words.slice(1).join(' '), n.x, n.y + n.r*0.25);
+      }
+      this.ctx.shadowColor = 'transparent';
+    }
+  }
+};
+
+window.addEventListener('resize', () => {
+  if (!currentData) return;
+  if (document.getElementById('view-settlement').style.display !== 'none') {
+    settlementGraph.setupCanvas(); settlementGraph.createNodes(); settlementGraph.createEdges(); settlementGraph.redraw();
+  }
+  if (document.getElementById('view-food').style.display !== 'none') {
+    foodGraph.setupCanvas(); foodGraph.createNodes(); foodGraph.createEdges(); foodGraph.redraw();
+  }
+});
+</script>
+</body>
+</html>
